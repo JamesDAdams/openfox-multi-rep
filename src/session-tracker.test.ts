@@ -200,18 +200,64 @@ describe('session-tracker module', () => {
       expect(isFileInSession('./backend/server.ts', set)).toBe(true)
     })
 
-    it('matches relative suffix or prefix differences', () => {
+    it('does not match a bare filename recorded in another directory', () => {
+      // A basename-only write in one repo must not light up a same-named file
+      // in a sibling repo: that is how the multi-repo filter leaked files from
+      // untouched repositories into the verifier and code-reviewer prompts.
       const set = new Set(['server.ts'])
-      expect(isFileInSession('backend/server.ts', set)).toBe(true)
+      expect(isFileInSession('backend/server.ts', set)).toBe(false)
+    })
 
-      const set2 = new Set(['backend/server.ts'])
-      expect(isFileInSession('server.ts', set2)).toBe(true)
+    it('does not match a trailing-segment difference in another repo', () => {
+      const set = new Set(['backend/server.ts'])
+      expect(isFileInSession('server.ts', set)).toBe(false)
+      expect(isFileInSession('frontend/backend/server.ts', set)).toBe(false)
+    })
+
+    it('does not match a workdir-relative path against a sub-repo path', () => {
+      // The exact collision from the reported incident: the session recorded
+      // `src/client.ts` for the touched repo, and every other repo has a
+      // `src/client.ts` of its own.
+      const set = new Set(['src/client.ts'])
+      expect(isFileInSession('agent-office-plugins/agentoffice-openfox/src/client.ts', set)).toBe(false)
+      expect(isFileInSession('openfox-plugins/openfox-agent-office/src/client.ts', set)).toBe(false)
+      expect(isFileInSession('src/client.ts', set)).toBe(true)
+    })
+
+    it('matches one repo out of several sharing the same relative path', () => {
+      const workdir = '/ws'
+      const set = new Set(['openfox/src/client.ts'])
+      const diffs = [
+        'openfox/src/client.ts',
+        'agent-office-plugins/agentoffice-openfox/src/client.ts',
+        'openfox-plugins/openfox-agent-office/src/client.ts',
+      ]
+      const matched = diffs.filter((d) => isFileInSession(d, set, workdir))
+      expect(matched).toEqual(['openfox/src/client.ts'])
     })
 
     it('returns false for different files', () => {
       const set = new Set(['backend/server.ts'])
       expect(isFileInSession('frontend/server.ts', set)).toBe(false)
       expect(isFileInSession('backend/client.ts', set)).toBe(false)
+    })
+  })
+
+  describe('out-of-workdir writes', () => {
+    it('does not record a path written outside the workdir', () => {
+      const workdir = join(tempDir, 'project')
+      recordSessionModifiedFile('session-1', join(tempDir, 'outside', 'patch.py'), workdir)
+      recordSessionModifiedFile('session-1', join(workdir, 'src', 'inside.ts'), workdir)
+
+      const files = getSessionModifiedFiles('session-1', workdir)
+      expect([...files]).toEqual(['src/inside.ts'])
+    })
+
+    it('drops traversal-prefixed entries left by an outside write', () => {
+      // `normalizeRepoPath('/tmp/x.py', wd)` yields `../../../../../tmp/x.py`;
+      // such an entry must never widen the diff list.
+      recordSessionModifiedFile('session-1', '../../../../tmp/x.py')
+      expect(getSessionModifiedFiles('session-1').size).toBe(0)
     })
   })
 

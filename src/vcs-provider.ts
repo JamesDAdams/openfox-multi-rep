@@ -91,6 +91,33 @@ async function getRepoBranch(repo: GitRepoInfo): Promise<string | null> {
   return res.code === 0 && res.stdout.trim() ? res.stdout.trim() : null
 }
 
+/**
+ * The session filter needs both an owner and the opt-in setting. Without a
+ * sessionId there is nothing to attribute work to, so the caller keeps seeing
+ * the whole workspace (that is what the UI diff view relies on).
+ */
+function shouldFilterBySession(context: PluginVcsContext): boolean {
+  return Boolean(context.sessionId) && isSessionFilterEnabled(context.projectId)
+}
+
+/**
+ * Keep only the files this session wrote.
+ *
+ * Two properties matter more than recall here:
+ *  - **fail closed**: with no recorded write the answer is an empty list, never
+ *    "everything", so a broken tracker cannot leak untouched repos into the
+ *    verifier and code-reviewer prompts;
+ *  - **one predicate**: getDiffFiles and formatModifiedFiles share this code so
+ *    the list a reviewer is told about and the list it is shown never diverge.
+ */
+function filterToSessionFiles(files: PluginVcsDiffFile[], context: PluginVcsContext): PluginVcsDiffFile[] {
+  const sessionId = context.sessionId
+  if (!sessionId) return []
+  const sessionFiles = getSessionModifiedFiles(sessionId, context.workdir)
+  if (sessionFiles.size === 0) return []
+  return files.filter((f) => isFileInSession(f.path, sessionFiles, context.workdir))
+}
+
 export const multirepoVcsProvider: PluginVcsProvider = {
   id: 'openfox-multirepo-vcs',
   priority: 10,
@@ -104,12 +131,8 @@ export const multirepoVcsProvider: PluginVcsProvider = {
     const diffArrays = await Promise.all(repos.map((repo) => getRepoDiff(repo)))
     const allFiles = diffArrays.flat()
 
-    if (!context.sessionId || !isSessionFilterEnabled(context.projectId)) {
-      return allFiles
-    }
-
-    const sessionFiles = getSessionModifiedFiles(context.sessionId, context.workdir)
-    return allFiles.filter((f) => isFileInSession(f.path, sessionFiles, context.workdir))
+    if (!shouldFilterBySession(context)) return allFiles
+    return filterToSessionFiles(allFiles, context)
   },
 
   async getBranch(context: PluginVcsContext): Promise<string | null> {
@@ -129,11 +152,7 @@ export const multirepoVcsProvider: PluginVcsProvider = {
   },
 
   formatModifiedFiles(files: PluginVcsDiffFile[], context?: PluginVcsContext): string {
-    let targetFiles = files
-    if (context?.sessionId && isSessionFilterEnabled(context?.projectId)) {
-      const sessionFiles = getSessionModifiedFiles(context.sessionId, context.workdir)
-      targetFiles = files.filter((f) => isFileInSession(f.path, sessionFiles, context.workdir))
-    }
+    const targetFiles = context && shouldFilterBySession(context) ? filterToSessionFiles(files, context) : files
 
     if (targetFiles.length === 0) return '(none)'
     return targetFiles.map((f) => `- ${f.path} (${f.status})`).join('\n')

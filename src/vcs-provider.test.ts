@@ -230,4 +230,106 @@ describe('vcs-provider module', () => {
     })
     expect(formattedDisabled).toBe('- backend/server.ts (modified)\n- frontend/style.css (added)')
   })
+
+  it('only reports files from the repo the session touched, not same-named files in other repos', async () => {
+    // Replays the reported incident: several repos each carry a `src/client.ts`,
+    // but the session edited exactly one of them. The reviewers must be told
+    // about that single file, not about every same-named counterpart.
+    const names = ['backend', 'frontend', 'tools']
+    const openfoxDir = join(tempDir, '.openfox')
+    await mkdir(openfoxDir, { recursive: true })
+    await writeFile(
+      join(openfoxDir, 'openfox-multi-repo.json'),
+      JSON.stringify({ projects: names.map((name) => ({ name, path: name })) }),
+    )
+
+    for (const name of names) {
+      const repo = join(tempDir, name)
+      await mkdir(join(repo, 'src'), { recursive: true })
+      execSync('git init -b main && git config user.name "Test" && git config user.email "test@example.com"', {
+        cwd: repo,
+      })
+      await writeFile(join(repo, 'src', 'client.ts'), 'export const client = 0')
+      execSync('git add . && git commit -m "init"', { cwd: repo })
+      // Every repo now has a dirty, same-named file.
+      await writeFile(join(repo, 'src', 'client.ts'), `export const client = '${name}'`)
+    }
+
+    // The session only wrote the backend one.
+    recordSessionModifiedFile('session-incident', 'backend/src/client.ts', tempDir)
+
+    const allDiff = await multirepoVcsProvider.getDiffFiles({ workdir: tempDir })
+    expect(allDiff).toHaveLength(3)
+
+    const sessionDiff = await multirepoVcsProvider.getDiffFiles({
+      workdir: tempDir,
+      sessionId: 'session-incident',
+    })
+    expect(sessionDiff.map((f: PluginVcsDiffFile) => f.path)).toEqual(['backend/src/client.ts'])
+
+    const formatted = multirepoVcsProvider.formatModifiedFiles?.(allDiff, {
+      workdir: tempDir,
+      sessionId: 'session-incident',
+    })
+    expect(formatted).toBe('- backend/src/client.ts (modified)')
+    expect(formatted).not.toContain('frontend/')
+    expect(formatted).not.toContain('tools/')
+  })
+
+  it('fails closed when the session has no recorded writes', async () => {
+    // A tracker that has nothing to report must yield nothing — never the whole
+    // workspace, which is exactly how untouched repos reached the reviewers.
+    const backend = join(tempDir, 'backend')
+    const openfoxDir = join(tempDir, '.openfox')
+    await mkdir(backend, { recursive: true })
+    await mkdir(openfoxDir, { recursive: true })
+    await writeFile(
+      join(openfoxDir, 'openfox-multi-repo.json'),
+      JSON.stringify({ projects: [{ name: 'backend', path: 'backend' }] }),
+    )
+    execSync('git init -b main && git config user.name "Test" && git config user.email "test@example.com"', {
+      cwd: backend,
+    })
+    await writeFile(join(backend, 'a.ts'), 'a')
+    execSync('git add . && git commit -m "init"', { cwd: backend })
+    await writeFile(join(backend, 'a.ts'), 'changed')
+
+    const allDiff = await multirepoVcsProvider.getDiffFiles({ workdir: tempDir })
+    expect(allDiff).toHaveLength(1)
+
+    const sessionDiff = await multirepoVcsProvider.getDiffFiles({ workdir: tempDir, sessionId: 'nothing-here' })
+    expect(sessionDiff).toEqual([])
+
+    expect(
+      multirepoVcsProvider.formatModifiedFiles?.(allDiff, { workdir: tempDir, sessionId: 'nothing-here' }),
+    ).toBe('(none)')
+  })
+
+  it('applies the same predicate to getDiffFiles and formatModifiedFiles', async () => {
+    const backend = join(tempDir, 'backend')
+    const openfoxDir = join(tempDir, '.openfox')
+    await mkdir(backend, { recursive: true })
+    await mkdir(openfoxDir, { recursive: true })
+    await writeFile(
+      join(openfoxDir, 'openfox-multi-repo.json'),
+      JSON.stringify({ projects: [{ name: 'backend', path: 'backend' }] }),
+    )
+    execSync('git init -b main && git config user.name "Test" && git config user.email "test@example.com"', {
+      cwd: backend,
+    })
+    await writeFile(join(backend, 'a.ts'), 'a')
+    await writeFile(join(backend, 'b.ts'), 'b')
+    execSync('git add . && git commit -m "init"', { cwd: backend })
+    await writeFile(join(backend, 'a.ts'), 'changed')
+    await writeFile(join(backend, 'b.ts'), 'changed')
+
+    recordSessionModifiedFile('session-pred', 'backend/a.ts', tempDir)
+
+    const context = { workdir: tempDir, sessionId: 'session-pred' }
+    const diff = await multirepoVcsProvider.getDiffFiles(context)
+    const formatted = multirepoVcsProvider.formatModifiedFiles?.(diff, context)
+
+    expect(diff.map((f: PluginVcsDiffFile) => f.path)).toEqual(['backend/a.ts'])
+    expect(formatted).toBe('- backend/a.ts (modified)')
+  })
 })

@@ -42,10 +42,26 @@ export function isSessionFilterEnabled(projectId?: string): boolean {
   }
 }
 
+/**
+ * True when a normalized entry escapes the workdir (`../…`), i.e. a file the
+ * session wrote somewhere else on disk. Such entries can never match an
+ * in-project diff and would only invite fuzzy matching.
+ *
+ * Absolute paths are NOT rejected here: `tool.completed` carries no workdir, so
+ * a freshly recorded absolute path cannot be relativized yet. It is relativized
+ * (and then dropped if it escapes) the next time the set is read with a workdir.
+ */
+export function isOutsideWorkdirEntry(normalizedPath: string): boolean {
+  const normalized = normalizedPath.replace(/\\/g, '/')
+  if (!normalized) return false
+  if (isAbsolute(normalized)) return false
+  return normalized === '..' || normalized.startsWith('../')
+}
+
 export function normalizeRepoPath(filePath: string, workdir?: string): string {
   let normalized = filePath.replace(/\\/g, '/')
   if (workdir && isAbsolute(normalized)) {
-    const normWorkdir = workdir.replace(/\\/g, '/')
+    const normWorkdir = workdir.replace(/\\/g, '/').replace(/\/+$/, '')
     normalized = relative(normWorkdir, normalized).replace(/\\/g, '/')
   }
   return normalized.replace(/^\.\//, '').trim()
@@ -59,7 +75,7 @@ export function recordSessionModifiedFile(sessionId: string, filePath: string, w
     sessionModifiedFiles.set(sessionId, set)
   }
   const normalized = normalizeRepoPath(filePath, workdir)
-  if (normalized) {
+  if (normalized && !isOutsideWorkdirEntry(normalized)) {
     set.add(normalized)
   }
 }
@@ -120,7 +136,10 @@ export function getSessionModifiedFiles(sessionId: string, workdir?: string, con
   const inMemory = sessionModifiedFiles.get(sessionId)
   if (inMemory) {
     for (const p of inMemory) {
-      set.add(normalizeRepoPath(p, workdir))
+      const normalized = normalizeRepoPath(p, workdir)
+      if (normalized && !isOutsideWorkdirEntry(normalized)) {
+        set.add(normalized)
+      }
     }
   }
 
@@ -151,7 +170,7 @@ export function getSessionModifiedFiles(sessionId: string, workdir?: string, con
             for (const row of rows) {
               if (row?.path) {
                 const normalized = normalizeRepoPath(row.path, workdir)
-                if (normalized) {
+                if (normalized && !isOutsideWorkdirEntry(normalized)) {
                   set.add(normalized)
                 }
               }
@@ -161,22 +180,41 @@ export function getSessionModifiedFiles(sessionId: string, workdir?: string, con
           }
         }
       }
-    } catch {
+    } catch (error) {
+      // Never fail open: a tracker that cannot read its own history must report
+      // it, because the alternative (returning every diff) is what leaks files
+      // from untouched repos into the reviewer prompts.
+      activePluginContext?.logger?.warn?.('Could not read session modified files from the event store', {
+        sessionId,
+        error: error instanceof Error ? error.message : String(error),
+      })
     }
   }
 
   return set
 }
 
+/**
+ * Whether a diff path is one of the files this session actually wrote.
+ *
+ * Matching is **exact** on the workdir-relative path. The previous suffix /
+ * prefix heuristic (`a/b/c.ts` matching `c.ts`) made one edited `src/client.ts`
+ * match the `src/client.ts` of every other repo in a multi-repo workspace, so
+ * the verifier and code reviewer were handed files from repos the session never
+ * touched. A trailing-segment match cannot tell which repo owns a name, so it is
+ * deliberately not attempted: a miss only omits a line from a prompt, while a
+ * false match sends a reviewer into unrelated code.
+ */
 export function isFileInSession(diffPath: string, sessionFiles: Set<string>, workdir?: string): boolean {
   if (sessionFiles.size === 0) return false
   const normDiff = normalizeRepoPath(diffPath, workdir)
+  if (!normDiff || isOutsideWorkdirEntry(normDiff)) return false
   if (sessionFiles.has(normDiff)) return true
 
   for (const sf of sessionFiles) {
     const normSf = normalizeRepoPath(sf, workdir)
+    if (!normSf || isOutsideWorkdirEntry(normSf)) continue
     if (normSf === normDiff) return true
-    if (normDiff.endsWith('/' + normSf) || normSf.endsWith('/' + normDiff)) return true
   }
   return false
 }
