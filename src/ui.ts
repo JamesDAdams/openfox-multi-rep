@@ -1,4 +1,4 @@
-import type { PluginUiOverride, PluginUiPanel } from 'openfox/plugin'
+import type { PluginUiOverride, PluginUiPanel, PluginSettingsTab } from 'openfox/plugin'
 
 export const multirepoGitUiOverride: PluginUiOverride = {
   id: 'multirepo-git-section',
@@ -85,6 +85,39 @@ export const multirepoDevHelpModal: PluginUiPanel = {
       justify: 'end',
       gap: 'sm',
       className: 'w-full',
+      children: [
+        {
+          type: 'button',
+          label: { en: 'Close', fr: 'Fermer' },
+          variant: 'default',
+          onActivate: { kind: 'closePanel' },
+        },
+      ],
+    },
+  ],
+}
+
+export const multirepoProjectSettingsTab: PluginSettingsTab = {
+  id: 'multirepo-project',
+  scope: 'project',
+  label: { en: 'Multi-Repo', fr: 'Multi-Dépôts' },
+  icon: 'git-branch',
+  order: 40,
+  content: [],
+}
+
+export const multirepoFileDiffModal: PluginUiPanel = {
+  id: 'multirepo-file-diff-modal',
+  title: { en: 'File Changes', fr: 'Modifications du fichier' },
+  size: 'xl',
+  kind: 'declarative',
+  content: [],
+  footer: [
+    {
+      type: 'stack',
+      direction: 'row',
+      justify: 'end',
+      gap: 'sm',
       children: [
         {
           type: 'button',

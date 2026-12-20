@@ -2,7 +2,8 @@ import { join, basename } from 'node:path'
 import type { DeclarativeNode, PluginRegistry, PluginToolContext } from 'openfox/plugin'
 import { multirepoVcsProvider } from './vcs-provider.js'
 import { multirepoAgentTransform } from './transforms.js'
-import { multirepoGitUiOverride, multiDevServerUiOverride, multirepoBranchModal, multirepoDevLogsModal, multirepoDevHelpModal } from './ui.js'
+import { multirepoGitUiOverride, multiDevServerUiOverride, multirepoBranchModal, multirepoDevLogsModal, multirepoDevHelpModal, multirepoFileDiffModal, multirepoProjectSettingsTab } from './ui.js'
+import { getFileDiff } from './file-diff.js'
 import { multirepoStatusTool, multirepoDevTool } from './tools.js'
 import { startService, stopService, stopAllServices, getServicesState, getServiceLogs } from './dev-servers.js'
 import { findSubGitRepos, discoverDevServices, findServiceByAnyName, type DevServerService } from './discovery.js'
@@ -308,20 +309,18 @@ async function buildGitSidebarUi(context: PluginToolContext) {
                     ? 'text-accent-error'
                     : 'text-purple-400'
               const symbol = f.status === 'added' ? '+ ' : f.status === 'deleted' ? '- ' : '• '
-              const fullFilePath = join(repo.absolutePath, fileName)
-              const editorUrl = buildEditorUrl(fullFilePath)
-
               return {
                 type: 'text',
                 text: { en: `${symbol}${fileName}`, fr: `${symbol}${fileName}` },
                 title: {
-                  en: `Open ${fileName} in VSCode`,
-                  fr: `Ouvrir ${fileName} dans VSCode`,
+                  en: `View changes of ${fileName}`,
+                  fr: `Voir les modifications de ${fileName}`,
                 },
                 className: `font-mono text-xs ${colorClass} truncate hover:underline`,
                 onActivate: {
-                  kind: 'openUrl',
-                  url: editorUrl,
+                  kind: 'rpc',
+                  method: 'openFileDiffModal',
+                  params: { repoName: repo.name, filePath: fileName, status: f.status },
                 },
               }
             })
@@ -507,7 +506,10 @@ async function buildDevLogsModalContent(name: string, context: PluginToolContext
   ]
 }
 
-async function buildDevHelpModalContent(context?: PluginToolContext): Promise<DeclarativeNode[]> {
+async function buildDevHelpModalContent(
+  context?: PluginToolContext,
+  options: { embedded?: boolean } = {},
+): Promise<DeclarativeNode[]> {
   const workdir = context?.workdir ?? process.cwd()
   const draft = getHelpModalDraft(workdir)
 
@@ -738,7 +740,7 @@ async function buildDevHelpModalContent(context?: PluginToolContext): Promise<De
       direction: 'column',
       align: 'stretch',
       gap: 'md',
-      className: 'w-full max-h-[75vh] overflow-y-auto pr-1',
+      className: options.embedded ? 'w-full pr-1' : 'w-full max-h-[75vh] overflow-y-auto pr-1',
       children: [
         {
           type: 'card',
@@ -1263,6 +1265,7 @@ export function register(registry: PluginRegistry): void {
   registry.registerUiPanel(multirepoBranchModal)
   registry.registerUiPanel(multirepoDevLogsModal)
   registry.registerUiPanel(multirepoDevHelpModal)
+  registry.registerUiPanel(multirepoFileDiffModal)
 
   // 4b. Enregistrement des Paramètres & Guide Multi-Repo dans les réglages
   registry.registerSettings({
@@ -1301,38 +1304,17 @@ export function register(registry: PluginRegistry): void {
     ],
   })
 
-  // 4c. Composant UI injecté dans les Project Settings (zone project.settings)
-  registry.registerUiComponent({
-    id: 'multirepo-project-settings-info',
-    zone: 'project.settings',
-    component: {
-      type: 'card',
-      title: { en: 'Multi-Repo Configuration', fr: 'Configuration Multi-Dépôts' },
-      className: 'w-full',
-      children: [
-        {
-          type: 'text',
-          text: {
-            en: 'This project is configured as a multi-repository workspace via .openfox/openfox-multi-repo.json. You can manage multiple sub-repos, branch switching, persistent dev servers, and one-shot commands directly from OpenFox.',
-            fr: 'Ce projet est configuré en espace multi-dépôts via .openfox/openfox-multi-repo.json. Vous pouvez gérer plusieurs sous-dépôts, changer de branche, piloter vos serveurs dev et exécuter des commandes one-shot directement depuis OpenFox.',
-          },
-          className: 'text-xs text-text-secondary leading-relaxed mb-3',
-        },
-        {
-          type: 'button',
-          label: { en: 'Open Multi-Repo & Dev Command Guide', fr: 'Ouvrir le guide Multi-Repo & Commandes' },
-          variant: 'primary',
-          icon: 'InfoIcon',
-          onActivate: {
-            kind: 'rpc',
-            method: 'openDevHelpModal',
-          },
-        },
-      ],
-    },
-  })
+  // 4c. Onglet dans les Project Settings (scope project)
+  registry.registerSettingsTab(multirepoProjectSettingsTab)
 
   // 5. RPC Handlers
+  registry.registerRpc('initPanel', async (params, context) => {
+    const panelId = String(params['panelId'] ?? '')
+    if (panelId !== multirepoProjectSettingsTab.id) return {}
+    const content = await buildDevHelpModalContent(context, { embedded: true })
+    return { content }
+  })
+
   registry.registerRpc('getGitSidebarUi', async (_params, context) => {
     return buildGitSidebarUi(context)
   })
@@ -1590,6 +1572,95 @@ export function register(registry: PluginRegistry): void {
     }
     const ui = await buildDevServerUi(context)
     return { success: true, ...ui }
+  })
+
+  registry.registerRpc('openFileDiffModal', async (params, context) => {
+    const repoName = String(params['repoName'] ?? '')
+    const filePath = String(params['filePath'] ?? '')
+    const status = String(params['status'] ?? 'modified')
+    const repos = await findSubGitRepos(context.workdir)
+    const targetRepo = repos.find((r) => r.name === repoName)
+    if (!targetRepo) return { success: false, error: `Repository ${repoName} not found` }
+    if (!filePath) return { success: false, error: 'Missing file path' }
+
+    const diff = await getFileDiff(targetRepo.absolutePath, filePath)
+    const statusLabel =
+      status === 'added'
+        ? { en: 'Added', fr: 'Ajouté' }
+        : status === 'deleted'
+          ? { en: 'Deleted', fr: 'Supprimé' }
+          : { en: 'Modified', fr: 'Modifié' }
+
+    const lineNodes: DeclarativeNode[] =
+      diff.lines.length > 0
+        ? diff.lines.map((line) => ({
+            type: 'text' as const,
+            text: { en: line.content, fr: line.content },
+            className:
+              line.type === 'added'
+                ? 'font-mono text-xs leading-5 whitespace-pre diff-added-bg px-2'
+                : line.type === 'removed'
+                  ? 'font-mono text-xs leading-5 whitespace-pre diff-removed-bg px-2'
+                  : 'font-mono text-xs leading-5 whitespace-pre px-2',
+          }))
+        : [
+            {
+              type: 'text',
+              text: diff.binary
+                ? { en: 'Binary file — no text diff available.', fr: 'Fichier binaire — pas de diff texte disponible.' }
+                : { en: 'No changes', fr: 'Aucun changement' },
+              className: 'text-xs italic text-text-muted',
+            },
+          ]
+
+    if (diff.truncated) {
+      lineNodes.push({
+        type: 'text',
+        text: {
+          en: `Diff truncated to ${diff.lines.length} lines.`,
+          fr: `Diff tronqué à ${diff.lines.length} lignes.`,
+        },
+        className: 'text-xs italic text-text-muted mt-1',
+      })
+    }
+
+    return {
+      openPanel: 'multirepo-file-diff-modal',
+      content: [
+        {
+          type: 'stack',
+          direction: 'column',
+          align: 'stretch',
+          gap: 'xs',
+          className: 'w-full',
+          children: [
+            {
+              type: 'stack',
+              direction: 'row',
+              align: 'center',
+              gap: 'sm',
+              className: 'w-full pb-2 border-b border-border',
+              children: [
+                {
+                  type: 'text',
+                  text: { en: `${repoName} › ${filePath}`, fr: `${repoName} › ${filePath}` },
+                  className: 'font-mono text-sm text-text-primary truncate min-w-0',
+                },
+                { type: 'badge', label: statusLabel, tone: status === 'added' ? 'success' : status === 'deleted' ? 'danger' : 'info' },
+              ],
+            },
+            {
+              type: 'stack',
+              direction: 'column',
+              align: 'stretch',
+              gap: 'none',
+              className: 'w-full overflow-x-auto bg-bg-primary rounded border border-border py-1',
+              children: lineNodes,
+            },
+          ],
+        },
+      ],
+    }
   })
 
   registry.registerRpc('openBranchModal', async (params, context) => {

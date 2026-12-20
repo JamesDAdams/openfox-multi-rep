@@ -51,6 +51,8 @@ function createMockRegistry() {
     registerDangerLevel: record('dangerLevel'),
     registerVcsProvider: record('vcsProvider'),
     registerThinkingGuard: record('thinkingGuard'),
+    registerWorkflowStepType: record('workflowStepType'),
+    registerAgentType: record('agentType'),
   }
 
   return { registry, calls, rpcs }
@@ -77,8 +79,13 @@ describe('plugin index & integration', () => {
     expect(calls['tool']).toHaveLength(2)
     expect(calls['uiOverride']).toHaveLength(2)
     expect(calls['uiBadge']).toBeUndefined()
-    expect(calls['uiPanel']).toHaveLength(3)
-    expect(calls['uiComponent']).toHaveLength(1)
+    expect(calls['uiPanel']).toHaveLength(4)
+    expect(calls['uiComponent']).toBeUndefined()
+    const settingsTabs = calls['settingsTab'] as Array<{ id: string; scope?: string; content: unknown[] }>
+    expect(settingsTabs).toHaveLength(1)
+    expect(settingsTabs[0]?.id).toBe('multirepo-project')
+    expect(settingsTabs[0]?.scope).toBe('project')
+    expect(rpcs['initPanel']).toBeDefined()
     expect(calls['command']).toHaveLength(1)
     expect(calls['settings']).toHaveLength(1)
     const settingsSchema = calls['settings']?.[0] as { fields: Array<{ key: string; default?: unknown }> }
@@ -98,6 +105,7 @@ describe('plugin index & integration', () => {
     expect(rpcs['openDevLogsModal']).toBeDefined()
     expect(rpcs['refreshDevLogsRpc']).toBeDefined()
     expect(rpcs['openDevHelpModal']).toBeDefined()
+    expect(rpcs['openFileDiffModal']).toBeDefined()
   })
 
   it('returns empty result for default OpenFox fallback when .openfox/openfox-multi-repo.json is absent', async () => {
@@ -187,7 +195,7 @@ describe('plugin index & integration', () => {
         children?: Array<{
           type: string
           text?: { en: string; fr: string }
-          onActivate?: { kind: string; url: string }
+          onActivate?: { kind: string; method?: string; params?: Record<string, unknown> }
         }>
       }>
     }
@@ -196,8 +204,13 @@ describe('plugin index & integration', () => {
     const fileNode = diffStack?.children?.[0]
     expect(fileNode?.type).toBe('text')
     expect(fileNode?.text?.en).toBe('• server.ts')
-    expect(fileNode?.onActivate?.kind).toBe('openUrl')
-    expect(fileNode?.onActivate?.url).toMatch(/^vscode:\/\/file\/.*\/backend\/server\.ts:1:1\?windowId=_blank$/)
+    expect(fileNode?.onActivate?.kind).toBe('rpc')
+    expect(fileNode?.onActivate?.method).toBe('openFileDiffModal')
+    expect(fileNode?.onActivate?.params).toEqual({
+      repoName: 'backend',
+      filePath: 'server.ts',
+      status: 'modified',
+    })
   })
 
   it('correctly creates editor URLs for added, deleted and modified files', async () => {
@@ -234,7 +247,7 @@ describe('plugin index & integration', () => {
               text?: { en: string; fr: string }
               title?: { en: string; fr: string }
               className?: string
-              onActivate?: { kind: string; url: string }
+              onActivate?: { kind: string; method?: string; params?: Record<string, unknown> }
             }>
           }>
         }>
@@ -248,23 +261,23 @@ describe('plugin index & integration', () => {
     expect(addedNode?.type).toBe('text')
     expect(addedNode?.text?.en).toBe('+ added.ts')
     expect(addedNode?.className).toContain('text-accent-success')
-    expect(addedNode?.title?.en).toBe('Open added.ts in VSCode')
-    expect(addedNode?.onActivate?.kind).toBe('openUrl')
-    expect(addedNode?.onActivate?.url).toContain('vscode://file/')
+    expect(addedNode?.title?.en).toBe('View changes of added.ts')
+    expect(addedNode?.onActivate?.kind).toBe('rpc')
+    expect(addedNode?.onActivate?.method).toBe('openFileDiffModal')
 
     const deletedNode = diffNodes.find((n) => n.text?.en.includes('to_delete.ts'))
     expect(deletedNode?.type).toBe('text')
     expect(deletedNode?.text?.en).toBe('- to_delete.ts')
     expect(deletedNode?.className).toContain('text-accent-error')
-    expect(deletedNode?.title?.en).toBe('Open to_delete.ts in VSCode')
-    expect(deletedNode?.onActivate?.kind).toBe('openUrl')
+    expect(deletedNode?.title?.en).toBe('View changes of to_delete.ts')
+    expect(deletedNode?.onActivate?.kind).toBe('rpc')
 
     const modifiedNode = diffNodes.find((n) => n.text?.en.includes('existing.ts'))
     expect(modifiedNode?.type).toBe('text')
     expect(modifiedNode?.text?.en).toBe('• existing.ts')
     expect(modifiedNode?.className).toContain('text-purple-400')
-    expect(modifiedNode?.title?.en).toBe('Open existing.ts in VSCode')
-    expect(modifiedNode?.onActivate?.kind).toBe('openUrl')
+    expect(modifiedNode?.title?.en).toBe('View changes of existing.ts')
+    expect(modifiedNode?.onActivate?.kind).toBe('rpc')
   })
 
   it('handles branch modal RPCs (open, switch, create)', async () => {
@@ -356,6 +369,45 @@ describe('plugin index & integration', () => {
       openPanel: string
     }
     expect(switchRes.success).toBe(true)
+  })
+
+  it('opens a declarative diff modal from openFileDiffModal RPC', async () => {
+    const backend = join(tempDir, 'backend')
+    const openfoxDir = join(tempDir, '.openfox')
+    await mkdir(backend, { recursive: true })
+    await mkdir(openfoxDir, { recursive: true })
+    execSync('git init -b main && git config user.name "Test" && git config user.email "test@example.com"', { cwd: backend })
+    await writeFile(join(backend, 'server.ts'), 'line one\nline two\n')
+    execSync('git add . && git commit -m "init"', { cwd: backend })
+    await writeFile(join(backend, 'server.ts'), 'line one\nline changed\n')
+    await writeFile(
+      join(openfoxDir, 'openfox-multi-repo.json'),
+      JSON.stringify({ projects: [{ name: 'backend', path: 'backend' }] }),
+    )
+
+    const { registry, calls, rpcs } = createMockRegistry()
+    register(registry)
+
+    const panels = calls['uiPanel'] as Array<{ id: string }>
+    expect(panels.some((p) => p.id === 'multirepo-file-diff-modal')).toBe(true)
+
+    const context: PluginToolContext = { sessionId: 'sess-1', workdir: tempDir }
+    const res = (await rpcs['openFileDiffModal']?.(
+      { repoName: 'backend', filePath: 'server.ts', status: 'modified' },
+      context,
+    )) as {
+      openPanel: string
+      content: Array<{
+        children: Array<{ type?: string; children?: Array<{ type: string; text?: { en: string }; className?: string }> }>
+      }>
+    }
+    expect(res.openPanel).toBe('multirepo-file-diff-modal')
+    const body = res.content[0]?.children[1]
+    expect(body?.type).toBe('stack')
+    const lines = body?.children ?? []
+    expect(lines.some((l) => l.text?.en === '-line two' && l.className?.includes('diff-removed-bg'))).toBe(true)
+    expect(lines.some((l) => l.text?.en === '+line changed' && l.className?.includes('diff-added-bg'))).toBe(true)
+    expect(lines.some((l) => l.text?.en === ' line one' && !l.className?.includes('diff-'))).toBe(true)
   })
 
   it('registers a Cancel footer on the branch modal panel', () => {
@@ -553,6 +605,27 @@ describe('plugin index & integration', () => {
     expect(dedicatedRowRight.length).toBe(1) // only 1 Run button, NO logs button
     expect(dedicatedRowRight[0]?.icon).toContain('lucide-play')
     expect(dedicatedRowRight[0]?.title?.en).toContain('migrate')
+  })
+
+  it('initPanel returns the guide content inline for the Multi-Repo settings tab', async () => {
+    await mkdir(join(tempDir, 'sub-a', '.git'), { recursive: true })
+
+    const { registry, rpcs } = createMockRegistry()
+    register(registry)
+
+    const context: PluginToolContext = { sessionId: 'sess-tab-1', workdir: tempDir }
+    const res = (await rpcs['initPanel']?.({ panelId: 'multirepo-project' }, context)) as {
+      content?: Array<Record<string, unknown>>
+    }
+    expect(res.content?.length).toBeGreaterThan(0)
+
+    const stack = res.content![0] as { className?: string; children: Array<{ title?: { en: string } }> }
+    expect(stack.children[0]?.title?.en).toBe('Auto-Detect Git Projects')
+    // Embedded inside the settings tab: no inner 75vh scroll area.
+    expect(stack.className).not.toContain('max-h-[75vh]')
+
+    const other = (await rpcs['initPanel']?.({ panelId: 'something-else' }, context)) as Record<string, unknown>
+    expect(other).toEqual({})
   })
 
   it('openDevHelpModal renders auto-detect section, canonical path examples, and lists discovered repos', async () => {

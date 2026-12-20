@@ -42,9 +42,11 @@ src/
 - **Add an agent tool** → `src/tools.ts`
 - **Modify repository discovery** → `src/repository-scanner.ts` + `src/discovery.ts`
 - **Modify Git operations** → `src/git-ops.ts`
+- **Modify the changed-file diff modal** → `src/file-diff.ts` + `openFileDiffModal` RPC in `src/index.ts`
 - **Modify dev servers management** → `src/dev-servers.ts`
 - **Modify session modified files tracking** → `src/session-tracker.ts`
-- **Add a setting** → `src/index.ts` (SETTINGS_SCHEMA)
+- **Multi-Repo project settings tab** → `src/ui.ts` (`PluginSettingsTab`, `scope: 'project'`, empty `content`), registered in `src/index.ts` via `registerSettingsTab`; its body is served by the plugin's `initPanel` RPC (`buildDevHelpModalContent(..., { embedded: true })`), the same guide as the `openDevHelpModal` panel
+- **Add setting** → `src/index.ts` (SETTINGS_SCHEMA)
 
 ## Conventions
 
