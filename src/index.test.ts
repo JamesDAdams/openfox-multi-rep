@@ -185,7 +185,19 @@ describe('plugin index & integration', () => {
 
     expect(result).toBeDefined()
     expect(result.content.type).toBe('stack')
-    expect(result.content.children.length).toBe(2) // 2 clean repo cards
+    // The dirty repo keeps its card; clean repos move into a collapsed section
+    // so they do not clutter the sidebar.
+    expect(result.content.children.length).toBe(2)
+    const cleanSection = result.content.children[1] as {
+      type: string
+      title?: { en: string }
+      defaultOpen?: boolean
+      children: unknown[]
+    }
+    expect(cleanSection.type).toBe('details')
+    expect(cleanSection.defaultOpen).toBe(false)
+    expect(cleanSection.title?.en).toContain('1 clean repo(s)')
+    expect(cleanSection.children).toHaveLength(1)
 
     // Check that changed file in backend is a clickable text node with openUrl
     const backendCard = result.content.children[0] as {

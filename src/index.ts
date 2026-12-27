@@ -289,7 +289,7 @@ async function buildGitSidebarUi(context: PluginToolContext) {
 
   const diffFiles = await multirepoVcsProvider.getDiffFiles({ workdir: context.workdir })
 
-  const repoCards: DeclarativeNode[] = await Promise.all(
+  const entries: Array<{ card: DeclarativeNode; isClean: boolean }> = await Promise.all(
     repos.map(async (repo) => {
       const branch = await getCurrentBranch(repo.absolutePath)
       const repoRel = repo.relativePath === '.' ? '.' : repo.relativePath.replace(/^\.\//, '')
@@ -297,6 +297,8 @@ async function buildGitSidebarUi(context: PluginToolContext) {
         if (repoRel === '.') return true
         return f.path === repoRel || f.path.startsWith(`${repoRel}/`)
       })
+
+      const isClean = repoDiffs.length === 0
 
       const diffNodeList: DeclarativeNode[] =
         repoDiffs.length > 0
@@ -334,7 +336,9 @@ async function buildGitSidebarUi(context: PluginToolContext) {
             ]
 
       return {
-        type: 'card',
+        isClean,
+        card: {
+          type: 'card',
         className: 'w-full p-3 bg-bg-secondary border border-border rounded-lg shadow-sm',
         children: [
           // 1. Repo Name on Left, Branch + Pencil Icon on Right
@@ -407,9 +411,13 @@ async function buildGitSidebarUi(context: PluginToolContext) {
             children: diffNodeList,
           },
         ],
+        },
       }
     }),
   )
+
+  const dirtyCards = entries.filter((e) => !e.isClean).map((e) => e.card)
+  const cleanCards = entries.filter((e) => e.isClean).map((e) => e.card)
 
   return {
     content: {
@@ -418,7 +426,23 @@ async function buildGitSidebarUi(context: PluginToolContext) {
       align: 'stretch',
       gap: 'sm',
       className: 'w-full space-y-2.5 mb-3',
-      children: repoCards,
+      children: [
+        ...dirtyCards,
+        ...(cleanCards.length > 0
+          ? [
+              {
+                type: 'details' as const,
+                title: {
+                  en: `${cleanCards.length} clean repo(s) — no changes`,
+                  fr: `${cleanCards.length} dépôt(s) propre(s) — aucun changement`,
+                },
+                defaultOpen: false,
+                className: 'w-full',
+                children: cleanCards,
+              },
+            ]
+          : []),
+      ],
     },
   }
 }
