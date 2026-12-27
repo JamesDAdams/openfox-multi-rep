@@ -1,7 +1,7 @@
 {
   "name": "openfox-multirepo-plugin",
   "version": "1.4.1",
-  "description": "Support multi-d\u00e9p\u00f4ts Git et orchestration de multiples serveurs de dev pour OpenFox.",
+  "description": "Support multi-dépôts Git et orchestration de multiples serveurs de dev pour OpenFox.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -9,7 +9,7 @@
     "apiVersion": 2,
     "entry": "./dist/index.js",
     "displayName": "Multi-Repo & Multi-DevServer",
-    "description": "Support multi-d\u00e9p\u00f4ts Git et orchestration de multiples serveurs de dev pour OpenFox.",
+    "description": "Support multi-dépôts Git et orchestration de multiples serveurs de dev pour OpenFox.",
     "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#3b82f6\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><line x1=\"6\" y1=\"3\" x2=\"6\" y2=\"15\"/><circle cx=\"18\" cy=\"6\" r=\"3\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/><path d=\"M18 9a9 9 0 0 1-9 9\"/></svg>",
     "capabilities": [
       "vcs",
