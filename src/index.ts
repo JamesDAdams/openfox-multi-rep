@@ -341,22 +341,20 @@ async function buildGitSidebarUi(context: PluginToolContext) {
           type: 'card',
         className: 'w-full p-3 bg-bg-secondary border border-border rounded-lg shadow-sm',
         children: [
-          // 1. Repo Name on Left, Branch + Pencil Icon on Right
+          // 1. Repo name, branch + pencil stacked underneath so the name gets the full width
           {
             type: 'stack',
-            direction: 'row',
-            align: 'center',
-            justify: 'between',
+            direction: 'column',
+            align: 'stretch',
             gap: 'xs',
             className: 'w-full min-w-0',
             children: [
-              // Left: 📁 name (can shrink, truncates with ellipsis)
               {
                 type: 'stack',
                 direction: 'row',
                 align: 'center',
                 gap: 'xs',
-                className: 'min-w-0 flex-1 mr-2',
+                className: 'min-w-0',
                 children: [
                   { type: 'icon', icon: 'FolderIcon', className: 'w-4 h-4 text-text-muted shrink-0' },
                   {
@@ -367,20 +365,19 @@ async function buildGitSidebarUi(context: PluginToolContext) {
                   },
                 ],
               },
-              // Right: 🌿 branch + ✏️ Edit button (capped max width, truncates, pencil button never cut off)
               {
                 type: 'stack',
                 direction: 'row',
                 align: 'center',
                 gap: 'xs',
-                className: 'min-w-0 shrink-0 max-w-[50%] flex items-center',
+                className: 'min-w-0',
                 children: [
                   { type: 'icon', icon: 'BranchIcon', className: 'w-3.5 h-3.5 text-text-muted shrink-0' },
                   {
                     type: 'text',
                     text: { en: branch, fr: branch },
                     title: { en: branch, fr: branch },
-                    className: 'font-mono text-xs text-text-secondary truncate min-w-0',
+                    className: 'font-mono text-xs text-text-secondary truncate min-w-0 flex-1',
                   },
                   {
                     type: 'button',
@@ -389,7 +386,7 @@ async function buildGitSidebarUi(context: PluginToolContext) {
                     icon: 'PencilIcon',
                     variant: 'ghost',
                     className:
-                      '!h-6 !w-6 !p-0 !min-w-6 text-text-muted hover:text-text-primary rounded transition-colors flex items-center justify-center shrink-0 ml-0.5',
+                      '!h-6 !w-6 !p-0 !min-w-6 text-text-muted hover:text-text-primary rounded transition-colors flex items-center justify-center shrink-0',
                     onActivate: {
                       kind: 'rpc',
                       method: 'openBranchModal',

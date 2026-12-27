@@ -212,6 +212,27 @@ describe('plugin index & integration', () => {
       }>
     }
     const diffStack = backendCard.children[2]
+
+    // The repo header stacks the branch row under the repo name so the name
+    // keeps the full card width.
+    const headerStack = backendCard.children[0] as {
+      type: string
+      direction?: string
+      children: Array<{
+        type: string
+        direction?: string
+        children?: Array<{ type: string; text?: { en: string }; icon?: string }>
+      }>
+    }
+    expect(headerStack.type).toBe('stack')
+    expect(headerStack.direction).toBe('column')
+    expect(headerStack.children[0]?.children?.map((n) => n.type)).toEqual(['icon', 'text'])
+    expect(headerStack.children[0]?.children?.[1]?.text?.en).toBe('backend')
+    expect(headerStack.children[1]?.direction).toBe('row')
+    expect(headerStack.children[1]?.children?.[0]?.icon).toBe('BranchIcon')
+    expect(headerStack.children[1]?.children?.[1]?.text?.en).toBe('main')
+    expect(headerStack.children[1]?.children?.[2]?.icon).toBe('PencilIcon')
+
     expect(diffStack?.type).toBe('stack')
     const fileNode = diffStack?.children?.[0]
     expect(fileNode?.type).toBe('text')
