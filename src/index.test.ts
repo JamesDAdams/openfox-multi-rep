@@ -723,3 +723,63 @@ describe('plugin index & integration', () => {
     expect(updatedParsed3.projects).toHaveLength(0)
   })
 })
+
+describe('getGitSidebarUi from a multi-repo workspace path', () => {
+  it('resolves workspace sub-repo cards (branch + workspace-local diff)', async () => {
+    const { mkdtemp: mk, rm: remove } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const root = await mk(join(tmpdir(), 'multirepo-ws-ui-'))
+    const wsPath = join(root, 'ws')
+    const { execFileSync } = await import('node:child_process')
+    const git = (cwd: string, cmd: string) => execFileSync('sh', ['-c', cmd], { cwd })
+    try {
+      git(root, 'git init -q -b main && git config user.name T && git config user.email t@e.com')
+      git(root, 'git commit -q --allow-empty -m root')
+      await mkdir(join(root, '.openfox'), { recursive: true })
+      await writeFile(
+        join(root, '.openfox', 'openfox-multi-repo.json'),
+        JSON.stringify({
+          projects: [
+            { name: 'backend', path: './backend' },
+            { name: 'frontend', path: './frontend' },
+          ],
+        }),
+      )
+      for (const name of ['backend', 'frontend']) {
+        const repo = join(root, name)
+        await mkdir(repo, { recursive: true })
+        git(repo, `git init -q -b main && git config user.name T && git config user.email t@e.com`)
+        await writeFile(join(repo, 'index.ts'), 'x')
+        git(repo, 'git add . && git commit -q -m init')
+      }
+      git(root, `git clone -q --shared --no-checkout . ${wsPath}`)
+      for (const name of ['backend', 'frontend']) {
+        git(root, `git clone -q --shared ./${name} ${join(wsPath, name)}`)
+        git(join(wsPath, name), 'git checkout -q -b feature')
+      }
+      await mkdir(join(wsPath, '.openfox'), { recursive: true })
+      await writeFile(
+        join(wsPath, '.openfox', 'openfox-multi-repo.json'),
+        JSON.stringify({
+          projects: [
+            { name: 'backend', path: './backend' },
+            { name: 'frontend', path: './frontend' },
+          ],
+        }),
+      )
+      await writeFile(join(wsPath, 'backend', 'index.ts'), 'changed-in-workspace')
+
+      const { registry, rpcs } = createMockRegistry()
+      register(registry)
+      const result = (await rpcs['getGitSidebarUi']?.({}, { sessionId: 's1', workdir: wsPath })) as {
+        content: { children: Array<{ children: unknown[] }> }
+      }
+      const serialized = JSON.stringify(result)
+      expect(serialized).toContain('feature')
+      expect(serialized).toContain('index.ts')
+      expect(result.content.children).toHaveLength(2)
+    } finally {
+      await remove(root, { recursive: true, force: true })
+    }
+  })
+})

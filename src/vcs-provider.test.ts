@@ -333,3 +333,147 @@ describe('vcs-provider module', () => {
     expect(formatted).toBe('- backend/a.ts (modified)')
   })
 })
+
+describe('multirepo workspace lifecycle', () => {
+  let root: string
+
+  const git = (cwd: string, cmd: string) => execSync(cmd, { cwd, stdio: 'ignore' })
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'multirepo-ws-test-'))
+    git(root, 'git init -b main && git config user.name "Test" && git config user.email "t@e.com"')
+    for (const name of ['backend', 'frontend']) {
+      const repo = join(root, name)
+      await mkdir(repo, { recursive: true })
+      git(repo, 'git init -b main && git config user.name "Test" && git config user.email "t@e.com"')
+      await writeFile(join(repo, 'index.ts'), `export const ${name} = 1`)
+      git(repo, 'git add . && git commit -m init')
+    }
+    await mkdir(join(root, '.openfox'), { recursive: true })
+    await writeFile(
+      join(root, '.openfox', 'openfox-multi-repo.json'),
+      JSON.stringify({
+        projects: [
+          { name: 'backend', path: './backend' },
+          { name: 'frontend', path: './frontend' },
+        ],
+      }),
+    )
+    await writeFile(join(root, '.openfox', 'workspace.json'), JSON.stringify({ setup: ['true'] }))
+  })
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true })
+  })
+
+  it('creates a multi-repo workspace with a git root and each sub-repo on its branch', async () => {
+    const wsPath = join(root, '..', `ws-${Date.now()}`)
+    try {
+      expect(await multirepoVcsProvider.supportsWorkspaces?.({ workdir: root })).toBe(true)
+      expect(await multirepoVcsProvider.workspaceExists?.({ workdir: root }, { wsPath })).toBe(false)
+
+      const res = await multirepoVcsProvider.createWorkspace?.({ workdir: root }, { wsPath, branch: 'main' })
+      expect(res?.handled).toBe(true)
+      expect(res?.setupDirs).toEqual([join(wsPath, 'backend'), join(wsPath, 'frontend')])
+
+      // Workspace root stays a git repository (the core gate relies on it).
+      expect(execSync('git rev-parse --git-dir', { cwd: wsPath }).toString().trim()).toBeTruthy()
+      expect(
+        execSync('git branch --show-current', { cwd: join(wsPath, 'backend') })
+          .toString()
+          .trim(),
+      ).toBe('main')
+
+      // Configured projects resolve inside the workspace as in the project root.
+      expect(await multirepoVcsProvider.workspaceExists?.({ workdir: root }, { wsPath })).toBe(true)
+      const wsBranch = await multirepoVcsProvider.getBranch?.({
+        workdir: wsPath,
+      })
+      expect(wsBranch).toBe('multi [main]')
+
+      await writeFile(join(wsPath, 'backend', 'index.ts'), 'changed')
+      const wsDiff = await multirepoVcsProvider.getDiffFiles?.({
+        workdir: wsPath,
+      })
+      expect(wsDiff?.map((f) => f.path)).toEqual(['backend/index.ts'])
+    } finally {
+      await rm(wsPath, { recursive: true, force: true })
+    }
+  })
+
+  it('applies a branch to every sub-repo of an existing workspace', async () => {
+    const wsPath = join(root, '..', `ws-branch-${Date.now()}`)
+    try {
+      await multirepoVcsProvider.createWorkspace?.({ workdir: root }, { wsPath, branch: 'main' })
+      await multirepoVcsProvider.applyWorkspaceBranch?.({ workdir: root }, { wsPath, branch: 'feature' })
+      for (const name of ['backend', 'frontend']) {
+        expect(
+          execSync('git branch --show-current', { cwd: join(wsPath, name) })
+            .toString()
+            .trim(),
+        ).toBe('feature')
+      }
+    } finally {
+      await rm(wsPath, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('workspace parity for session filter and status tool', () => {
+  let root: string
+  const git = (cwd: string, cmd: string) => execSync(cmd, { cwd, stdio: 'ignore' })
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'multirepo-ws-parity-'))
+    git(root, 'git init -b main && git config user.name T && git config user.email t@e.com')
+    for (const name of ['backend', 'frontend']) {
+      const repo = join(root, name)
+      await mkdir(repo, { recursive: true })
+      git(repo, 'git init -b main && git config user.name T && git config user.email t@e.com')
+      await writeFile(join(repo, 'index.ts'), 'x')
+      git(repo, 'git add . && git commit -m init')
+    }
+    await mkdir(join(root, '.openfox'), { recursive: true })
+    await writeFile(
+      join(root, '.openfox', 'openfox-multi-repo.json'),
+      JSON.stringify({
+        projects: [
+          { name: 'backend', path: './backend' },
+          { name: 'frontend', path: './frontend' },
+        ],
+      }),
+    )
+  })
+
+  afterEach(async () => {
+    clearSessionModifiedFiles()
+    setTrackerContext(undefined, undefined)
+    await rm(root, { recursive: true, force: true })
+  })
+
+  it('filters workspace diffs by session-modified files and reports multi-status', async () => {
+    const wsPath = join(root, '..', `ws-parity-${Date.now()}`)
+    try {
+      await multirepoVcsProvider.createWorkspace?.({ workdir: root }, { wsPath })
+      await writeFile(join(wsPath, 'backend', 'index.ts'), 'changed-backend')
+      await writeFile(join(wsPath, 'frontend', 'index.ts'), 'changed-frontend')
+
+      recordSessionModifiedFile('sess-ws', 'backend/index.ts', wsPath)
+      const filtered = await multirepoVcsProvider.getDiffFiles?.({
+        workdir: wsPath,
+        sessionId: 'sess-ws',
+      })
+      expect(filtered?.map((f) => f.path)).toEqual(['backend/index.ts'])
+
+      const context = { workdir: wsPath, sessionId: 'sess-ws' }
+      const { multirepoStatusTool } = await import('./tools.js')
+      const res = await multirepoStatusTool.execute({}, context)
+      expect(res.success).toBe(true)
+      expect(res.output).toContain('backend')
+      expect(res.output).toContain('frontend')
+      expect(res.output).toContain('Branche: main')
+    } finally {
+      await rm(wsPath, { recursive: true, force: true })
+    }
+  })
+})

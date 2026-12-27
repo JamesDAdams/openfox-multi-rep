@@ -1,8 +1,19 @@
 import { spawn } from 'node:child_process'
-import { join } from 'node:path'
+import { copyFile, mkdir, stat } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import type { PluginVcsContext, PluginVcsDiffFile, PluginVcsProvider } from 'openfox/plugin'
 import { findSubGitRepos, isMultiRepoProject, type GitRepoInfo } from './discovery.js'
+import { runGit as runGitOps } from './git-ops.js'
 import { getSessionModifiedFiles, isSessionFilterEnabled, isFileInSession } from './session-tracker.js'
+
+async function isGitDir(dir: string): Promise<boolean> {
+  try {
+    await stat(join(dir, '.git'))
+    return true
+  } catch {
+    return false
+  }
+}
 
 function runGit(cwd: string, args: string[]): Promise<{ stdout: string; code: number }> {
   return new Promise((resolve) => {
@@ -157,4 +168,82 @@ export const multirepoVcsProvider: PluginVcsProvider = {
     if (targetFiles.length === 0) return '(none)'
     return targetFiles.map((f) => `- ${f.path} (${f.status})`).join('\n')
   },
+
+  async supportsWorkspaces(context: PluginVcsContext): Promise<boolean> {
+    return isMultiRepoProject(context.workdir)
+  },
+
+  async workspaceExists(_context: PluginVcsContext, { wsPath }: { wsPath: string }): Promise<boolean> {
+    try {
+      return (await stat(join(wsPath, '.openfox', 'openfox-multi-repo.json'))).isFile()
+    } catch {
+      return false
+    }
+  },
+
+  async createWorkspace(
+    context: PluginVcsContext,
+    { wsPath, branch }: { wsPath: string; branch?: string; sourceBranch?: string },
+  ): Promise<{ handled: boolean; setupDirs?: string[] }> {
+    const repos = await findSubGitRepos(context.workdir)
+    if (repos.length === 0) return { handled: false }
+
+    // The workspace root stays a git repository (a --shared clone of the project
+    // root), then each configured sub-repo is cloned into its relative path.
+    const rootClone = await runGitOps(context.workdir, ['clone', '--shared', context.workdir, wsPath])
+    if (rootClone.code !== 0) await mkdir(wsPath, { recursive: true })
+    if (branch) await checkoutIn(wsPath, branch)
+    const clonedRepos: GitRepoInfo[] = []
+    for (const repo of repos) {
+      // A config entry may point at a directory that no longer exists (or is a
+      // plain folder, not a repo): skip it so one stale entry cannot break the
+      // whole workspace provisioning.
+      if (!(await isGitDir(repo.absolutePath))) continue
+      const target = join(wsPath, repo.relativePath)
+      await mkdir(dirname(target), { recursive: true })
+      const cloned = await runGitOps(context.workdir, ['clone', '--shared', repo.absolutePath, target])
+      if (cloned.code !== 0) throw new Error(cloned.stderr.trim() || `git clone failed for ${repo.name}`)
+      if (branch) await checkoutIn(target, branch)
+      clonedRepos.push(repo)
+    }
+
+    // The workspace needs the same project list: copy the multi-repo config so
+    // `findSubGitRepos(wsPath)` resolves the sub-repos the workspace just cloned.
+    const configSrc = join(context.workdir, '.openfox', 'openfox-multi-repo.json')
+    const configDst = join(wsPath, '.openfox', 'openfox-multi-repo.json')
+    await mkdir(dirname(configDst), { recursive: true })
+    await copyFile(configSrc, configDst)
+    const wsConfigSrc = join(context.workdir, '.openfox', 'workspace.json')
+    await copyFile(wsConfigSrc, join(wsPath, '.openfox', 'workspace.json')).catch(() => {})
+
+    return {
+      handled: true,
+      setupDirs: clonedRepos.map((repo) => join(wsPath, repo.relativePath)),
+    }
+  },
+
+  async applyWorkspaceBranch(
+    context: PluginVcsContext,
+    { wsPath, branch, sourceBranch }: { wsPath: string; branch: string; sourceBranch?: string },
+  ): Promise<void> {
+    const repos = await findSubGitRepos(context.workdir)
+    await checkoutIn(wsPath, branch, sourceBranch)
+    for (const repo of repos) {
+      const target = join(wsPath, repo.relativePath)
+      if (!(await isGitDir(target))) continue
+      await checkoutIn(target, branch, sourceBranch)
+    }
+  },
+}
+
+async function checkoutIn(dir: string, branch: string, sourceBranch?: string): Promise<void> {
+  const checkout = await runGitOps(dir, ['checkout', branch]).catch(() => ({
+    code: 1,
+  }))
+  if (checkout.code === 0) return
+  const created = await runGitOps(
+    dir,
+    sourceBranch ? ['checkout', '-b', branch, sourceBranch] : ['checkout', '-b', branch, `origin/${branch}`],
+  ).catch(() => ({ code: 1 }))
+  if (created.code !== 0 && !sourceBranch) await runGitOps(dir, ['checkout', '-b', branch])
 }

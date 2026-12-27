@@ -45,6 +45,7 @@ src/
 - **Modify the changed-file diff modal** → `src/file-diff.ts` + `openFileDiffModal` RPC in `src/index.ts`
 - **Modify dev servers management** → `src/dev-servers.ts`
 - **Modify session modified files tracking** → `src/session-tracker.ts`
+- **Modify workspace lifecycle** → `src/vcs-provider.ts` (`supportsWorkspaces` / `workspaceExists` / `createWorkspace` / `applyWorkspaceBranch`): the host's `SessionManager.switchWorkspace` delegates to these via `delegate*` helpers in `openfox/src/server/plugins/vcs-providers.ts`; setup commands run per `setupDirs` through `runWorkspaceSetup` (`openfox/src/server/git/workspace.ts`)
 - **Multi-Repo project settings tab** → `src/ui.ts` (`PluginSettingsTab`, `scope: 'project'`, empty `content`), registered in `src/index.ts` via `registerSettingsTab`; its body is served by the plugin's `initPanel` RPC (`buildDevHelpModalContent(..., { embedded: true })`), the same guide as the `openDevHelpModal` panel
 - **Add setting** → `src/index.ts` (SETTINGS_SCHEMA)
 
@@ -72,6 +73,7 @@ src/
 
 - `dist/index.js` is the entry point loaded by OpenFox, not `src/`.
 - Configuration via `.openfox/openfox-multi-repo.json`.
+- Creating a workspace clones each configured sub-repo into `<workspace>/<relativePath>` and copies the multi-repo config there; `getGitSidebarUi` / `multirepoVcsProvider` resolve sub-repos from whatever workdir is passed (project root or workspace path), so no extra wiring is needed for workspace sessions.
 - Module-level state for `git-status-all` (watch out for concurrency).
 - `lucide-data.json` is icon data, do not edit by hand.
 
