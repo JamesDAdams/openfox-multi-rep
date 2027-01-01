@@ -47,6 +47,7 @@ src/
 - **Modify session modified files tracking** → `src/session-tracker.ts`
 - **Modify workspace lifecycle** → `src/vcs-provider.ts` (`supportsWorkspaces` / `workspaceExists` / `createWorkspace` / `applyWorkspaceBranch`): the host's `SessionManager.switchWorkspace` delegates to these via `delegate*` helpers in `openfox/src/server/plugins/vcs-providers.ts`; setup commands run per `setupDirs` through `runWorkspaceSetup` (`openfox/src/server/git/workspace.ts`)
 - **Multi-Repo project settings tab** → `src/ui.ts` (`PluginSettingsTab`, `scope: 'project'`, empty `content`), registered in `src/index.ts` via `registerSettingsTab`; its body is served by the plugin's `initPanel` RPC (`buildDevHelpModalContent(..., { embedded: true })`), the same guide as the `openDevHelpModal` panel
+- **Per-repo extension seams** → `buildGitSidebarUi` in `src/index.ts` emits two `pluginZone` nodes per repo card, both with `context: { repoName, repoPath, branch, workspaceName }`: `session.sidebar.git.branch.row` **inside** the branch row (left of the clickable branch name, on one horizontally scrollable line) and `session.sidebar.git.branch` under the row. Other plugins contribute to those zones (e.g. `openfox-git-pipelines`: the MR chip on the row, its stage columns below). Never render one plugin's widget directly in the card — contribute to the zone.
 - **Add setting** → `src/index.ts` (SETTINGS_SCHEMA)
 
 ## Conventions

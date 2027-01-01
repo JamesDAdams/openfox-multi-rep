@@ -42,7 +42,10 @@ function createMockRegistry() {
     registerUiOverride: record('uiOverride'),
     registerHook: (event: string, handler: unknown) => record(`hook:${event}`)(handler),
     registerTransitionHandler: (name: string, handler: unknown) => record(`transition:${name}`)(handler),
-    registerRpc: (method: string, handler: (params: Record<string, unknown>, context: PluginToolContext) => Promise<unknown>) => {
+    registerRpc: (
+      method: string,
+      handler: (params: Record<string, unknown>, context: PluginToolContext) => Promise<unknown>,
+    ) => {
       record(`rpc:${method}`)(handler)
       rpcs[method] = handler
     },
@@ -158,19 +161,20 @@ describe('plugin index & integration', () => {
     await mkdir(frontend, { recursive: true })
     await mkdir(openfoxDir, { recursive: true })
 
-    execSync('git init -b main && git config user.name "Test" && git config user.email "test@example.com"', { cwd: backend })
+    execSync('git init -b main && git config user.name "Test" && git config user.email "test@example.com"', {
+      cwd: backend,
+    })
     await writeFile(join(backend, 'server.ts'), 'console.log("init")')
     execSync('git add . && git commit -m "init backend"', { cwd: backend })
     await writeFile(join(backend, 'server.ts'), 'console.log("modified")')
 
-    execSync('git init -b develop && git config user.name "Test" && git config user.email "test@example.com"', { cwd: frontend })
+    execSync('git init -b develop && git config user.name "Test" && git config user.email "test@example.com"', {
+      cwd: frontend,
+    })
     await writeFile(join(frontend, 'App.tsx'), 'export const App = 1')
     execSync('git add . && git commit -m "init frontend"', { cwd: frontend })
 
-    await writeFile(
-      join(openfoxDir, 'openfox-multi-repo.json'),
-      JSON.stringify({ projects: ['backend', 'frontend'] }),
-    )
+    await writeFile(join(openfoxDir, 'openfox-multi-repo.json'), JSON.stringify({ projects: ['backend', 'frontend'] }))
 
     const { registry, rpcs } = createMockRegistry()
     register(registry)
@@ -229,9 +233,42 @@ describe('plugin index & integration', () => {
     expect(headerStack.children[0]?.children?.map((n) => n.type)).toEqual(['icon', 'text'])
     expect(headerStack.children[0]?.children?.[1]?.text?.en).toBe('backend')
     expect(headerStack.children[1]?.direction).toBe('row')
-    expect(headerStack.children[1]?.children?.[0]?.icon).toBe('BranchIcon')
-    expect(headerStack.children[1]?.children?.[1]?.text?.en).toBe('main')
-    expect(headerStack.children[1]?.children?.[2]?.icon).toBe('PencilIcon')
+    // The branch row is a single scrolling line: the branch icon leftmost, then
+    // the MR chip zone, then the branch name itself (clickable = opens the
+    // branch modal — no pencil).
+    const branchRow = headerStack.children[1] as unknown as {
+      className?: string
+      children: Array<{
+        type: string
+        zone?: string
+        context?: Record<string, string>
+        text?: { en: string }
+        icon?: string
+        onActivate?: { method?: string }
+      }>
+    }
+    expect(branchRow.className).toContain('overflow-x-auto')
+    expect(branchRow.children[0]).toMatchObject({ type: 'icon', icon: 'BranchIcon' })
+    expect(branchRow.children[1]).toMatchObject({ type: 'pluginZone', zone: 'session.sidebar.git.branch.row' })
+    expect(branchRow.children[1]?.context).toMatchObject({ repoName: 'backend', branch: 'main' })
+    expect(branchRow.children[1]?.context?.['repoPath']).toBe(backend)
+
+    const branchName = branchRow.children[2]
+    expect(branchName?.text?.en).toBe('main')
+    expect(branchName?.onActivate?.method).toBe('openBranchModal')
+    expect(JSON.stringify(branchRow)).not.toContain('PencilIcon')
+
+    // A per-repo zone seam under the branch row lets other plugins (e.g. the
+    // pipeline widget) render inside the repo card for this exact repo.
+    const branchZone = headerStack.children[2] as unknown as {
+      type: string
+      zone: string
+      context: Record<string, string>
+    }
+    expect(branchZone.type).toBe('pluginZone')
+    expect(branchZone.zone).toBe('session.sidebar.git.branch')
+    expect(branchZone.context).toMatchObject({ repoName: 'backend', branch: 'main' })
+    expect(branchZone.context['repoPath']).toBe(backend)
 
     expect(diffStack?.type).toBe('stack')
     const fileNode = diffStack?.children?.[0]
@@ -252,7 +289,9 @@ describe('plugin index & integration', () => {
     await mkdir(repoDir, { recursive: true })
     await mkdir(openfoxDir, { recursive: true })
 
-    execSync('git init -b main && git config user.name "Test" && git config user.email "test@example.com"', { cwd: repoDir })
+    execSync('git init -b main && git config user.name "Test" && git config user.email "test@example.com"', {
+      cwd: repoDir,
+    })
     await writeFile(join(repoDir, 'existing.ts'), 'export const a = 1')
     await writeFile(join(repoDir, 'to_delete.ts'), 'export const del = 1')
     execSync('git add . && git commit -m "init"', { cwd: repoDir })
@@ -262,10 +301,7 @@ describe('plugin index & integration', () => {
     execSync('rm to_delete.ts', { cwd: repoDir })
     await writeFile(join(repoDir, 'added.ts'), 'export const added = true')
 
-    await writeFile(
-      join(openfoxDir, 'openfox-multi-repo.json'),
-      JSON.stringify({ projects: ['repo'] }),
-    )
+    await writeFile(join(openfoxDir, 'openfox-multi-repo.json'), JSON.stringify({ projects: ['repo'] }))
 
     const { registry, rpcs } = createMockRegistry()
     register(registry)
@@ -319,7 +355,9 @@ describe('plugin index & integration', () => {
     await mkdir(backend, { recursive: true })
     await mkdir(openfoxDir, { recursive: true })
 
-    execSync('git init -b main && git config user.name "Test" && git config user.email "test@example.com"', { cwd: backend })
+    execSync('git init -b main && git config user.name "Test" && git config user.email "test@example.com"', {
+      cwd: backend,
+    })
     await writeFile(join(backend, 'README.md'), '# backend')
     execSync('git add . && git commit -m "init"', { cwd: backend })
 
@@ -367,7 +405,11 @@ describe('plugin index & integration', () => {
     const createSection = modalRoot?.children?.[1] as {
       children: Array<{ type: string; className?: string; children?: Array<Record<string, unknown>>; variant?: string }>
     }
-    const createFieldContainer = createSection.children[1] as { type: string; className?: string; children: Array<Record<string, unknown>> }
+    const createFieldContainer = createSection.children[1] as {
+      type: string
+      className?: string
+      children: Array<Record<string, unknown>>
+    }
     expect(createFieldContainer.className).toContain('focus-within:border-accent-primary')
     const bareInput = createFieldContainer.children[1] as { type: string; bare?: boolean; id?: string }
     expect(bareInput.bare).toBe(true)
@@ -387,10 +429,7 @@ describe('plugin index & integration', () => {
     expect(sourceFieldIds).toContain('source-branch')
 
     // Create new branch
-    const createRes = (await rpcs['createBranchRpc']?.(
-      { repoName: 'backend', value: 'feat/test' },
-      context,
-    )) as {
+    const createRes = (await rpcs['createBranchRpc']?.({ repoName: 'backend', value: 'feat/test' }, context)) as {
       success: boolean
       openPanel: string
     }
@@ -409,7 +448,9 @@ describe('plugin index & integration', () => {
     const openfoxDir = join(tempDir, '.openfox')
     await mkdir(backend, { recursive: true })
     await mkdir(openfoxDir, { recursive: true })
-    execSync('git init -b main && git config user.name "Test" && git config user.email "test@example.com"', { cwd: backend })
+    execSync('git init -b main && git config user.name "Test" && git config user.email "test@example.com"', {
+      cwd: backend,
+    })
     await writeFile(join(backend, 'server.ts'), 'line one\nline two\n')
     execSync('git add . && git commit -m "init"', { cwd: backend })
     await writeFile(join(backend, 'server.ts'), 'line one\nline changed\n')
@@ -431,7 +472,10 @@ describe('plugin index & integration', () => {
     )) as {
       openPanel: string
       content: Array<{
-        children: Array<{ type?: string; children?: Array<{ type: string; text?: { en: string }; className?: string }> }>
+        children: Array<{
+          type?: string
+          children?: Array<{ type: string; text?: { en: string }; className?: string }>
+        }>
       }>
     }
     expect(res.openPanel).toBe('multirepo-file-diff-modal')
@@ -580,9 +624,7 @@ describe('plugin index & integration', () => {
           {
             name: 'gpat',
             path: 'hub-gan-pat-mobile',
-            dev: [
-              { name: 'start-pprod', command: 'node -e "setInterval(()=>{},100)"', icon: 'PlayIcon' },
-            ],
+            dev: [{ name: 'start-pprod', command: 'node -e "setInterval(()=>{},100)"', icon: 'PlayIcon' }],
             commands: [
               { name: 'build', command: 'node -e "console.log(\'built\')"', icon: 'GearIcon' },
               { icon: 'CheckIcon', command: 'node -e "console.log(\'linted\')"' },
@@ -709,8 +751,8 @@ describe('plugin index & integration', () => {
     expect(autoDetectCard.title?.fr).toBe('Détection automatique des projets Git')
 
     // Find the example card and verify canonical path is used
-    const exampleCard = stack.children.find(
-      (c) => (c as { title?: { en: string } }).title?.en?.includes('Complete Example'),
+    const exampleCard = stack.children.find((c) =>
+      (c as { title?: { en: string } }).title?.en?.includes('Complete Example'),
     ) as { children: Array<{ text?: { en: string } }> } | undefined
     expect(exampleCard).toBeDefined()
     expect(exampleCard?.children[0]?.text?.en).toContain('"path": "./frontend"')

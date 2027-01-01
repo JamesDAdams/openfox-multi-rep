@@ -2,12 +2,26 @@ import { join, basename } from 'node:path'
 import type { DeclarativeNode, PluginRegistry, PluginToolContext } from 'openfox/plugin'
 import { multirepoVcsProvider } from './vcs-provider.js'
 import { multirepoAgentTransform } from './transforms.js'
-import { multirepoGitUiOverride, multiDevServerUiOverride, multirepoBranchModal, multirepoDevLogsModal, multirepoDevHelpModal, multirepoFileDiffModal, multirepoProjectSettingsTab } from './ui.js'
+import {
+  multirepoGitUiOverride,
+  multiDevServerUiOverride,
+  multirepoBranchModal,
+  multirepoDevLogsModal,
+  multirepoDevHelpModal,
+  multirepoFileDiffModal,
+  multirepoProjectSettingsTab,
+} from './ui.js'
 import { getFileDiff } from './file-diff.js'
 import { multirepoStatusTool, multirepoDevTool } from './tools.js'
 import { startService, stopService, stopAllServices, getServicesState, getServiceLogs } from './dev-servers.js'
 import { findSubGitRepos, discoverDevServices, findServiceByAnyName, type DevServerService } from './discovery.js'
-import { getCurrentBranch, listRepoBranches, switchRepoBranch, createRepoBranch, getRepoDefaultBranch } from './git-ops.js'
+import {
+  getCurrentBranch,
+  listRepoBranches,
+  switchRepoBranch,
+  createRepoBranch,
+  getRepoDefaultBranch,
+} from './git-ops.js'
 import { resolveLucideIcon } from './icons.js'
 import {
   scanGitRepositories,
@@ -154,8 +168,7 @@ async function buildBranchModalContent(repoName: string, repoAbsolutePath: strin
       direction: 'row',
       align: 'center',
       gap: 'sm',
-      className:
-        'w-full px-3 py-2 rounded border border-border bg-bg-primary focus-within:border-accent-primary mb-3',
+      className: 'w-full px-3 py-2 rounded border border-border bg-bg-primary focus-within:border-accent-primary mb-3',
       children: [
         { type: 'icon', icon: 'BranchIcon', className: 'w-4 h-4 shrink-0 text-text-muted' },
         {
@@ -339,75 +352,89 @@ async function buildGitSidebarUi(context: PluginToolContext) {
         isClean,
         card: {
           type: 'card',
-        className: 'w-full p-3 bg-bg-secondary border border-border rounded-lg shadow-sm',
-        children: [
-          // 1. Repo name, branch + pencil stacked underneath so the name gets the full width
-          {
-            type: 'stack',
-            direction: 'column',
-            align: 'stretch',
-            gap: 'xs',
-            className: 'w-full min-w-0',
-            children: [
-              {
-                type: 'stack',
-                direction: 'row',
-                align: 'center',
-                gap: 'xs',
-                className: 'min-w-0',
-                children: [
-                  { type: 'icon', icon: 'FolderIcon', className: 'w-4 h-4 text-text-muted shrink-0' },
-                  {
-                    type: 'text',
-                    text: { en: repo.name, fr: repo.name },
-                    title: { en: repo.name, fr: repo.name },
-                    className: 'font-semibold text-text-primary text-sm truncate min-w-0',
-                  },
-                ],
-              },
-              {
-                type: 'stack',
-                direction: 'row',
-                align: 'center',
-                gap: 'xs',
-                className: 'min-w-0',
-                children: [
-                  { type: 'icon', icon: 'BranchIcon', className: 'w-3.5 h-3.5 text-text-muted shrink-0' },
-                  {
-                    type: 'text',
-                    text: { en: branch, fr: branch },
-                    title: { en: branch, fr: branch },
-                    className: 'font-mono text-xs text-text-secondary truncate min-w-0 flex-1',
-                  },
-                  {
-                    type: 'button',
-                    label: { en: '', fr: '' },
-                    title: { en: 'Switch branch', fr: 'Changer de branche' },
-                    icon: 'PencilIcon',
-                    variant: 'ghost',
-                    className:
-                      '!h-6 !w-6 !p-0 !min-w-6 text-text-muted hover:text-text-primary rounded transition-colors flex items-center justify-center shrink-0',
-                    onActivate: {
-                      kind: 'rpc',
-                      method: 'openBranchModal',
-                      params: { repoName: repo.name },
+          className: 'w-full p-3 bg-bg-secondary border border-border rounded-lg shadow-sm',
+          children: [
+            // 1. Repo name, branch + pencil stacked underneath so the name gets the full width
+            {
+              type: 'stack',
+              direction: 'column',
+              align: 'stretch',
+              gap: 'xs',
+              className: 'w-full min-w-0',
+              children: [
+                {
+                  type: 'stack',
+                  direction: 'row',
+                  align: 'center',
+                  gap: 'xs',
+                  className: 'min-w-0',
+                  children: [
+                    { type: 'icon', icon: 'FolderIcon', className: 'w-4 h-4 text-text-muted shrink-0' },
+                    {
+                      type: 'text',
+                      text: { en: repo.name, fr: repo.name },
+                      title: { en: repo.name, fr: repo.name },
+                      className: 'font-semibold text-text-primary text-sm truncate min-w-0',
                     },
+                  ],
+                },
+                {
+                  type: 'stack',
+                  direction: 'row',
+                  align: 'center',
+                  gap: 'xs',
+                  className: 'min-w-0 overflow-x-auto scrollbar-hidden',
+                  children: [
+                    { type: 'icon', icon: 'BranchIcon', className: 'w-3.5 h-3.5 text-text-muted shrink-0' },
+                    {
+                      type: 'pluginZone',
+                      zone: 'session.sidebar.git.branch.row',
+                      context: {
+                        repoName: repo.name,
+                        repoPath: repo.absolutePath,
+                        branch,
+                        workspaceName: repo.name,
+                      },
+                      className: 'shrink-0 flex items-center empty:hidden',
+                    },
+                    {
+                      type: 'text',
+                      text: { en: branch, fr: branch },
+                      title: { en: 'Switch branch', fr: 'Changer de branche' },
+                      className:
+                        'font-mono text-xs text-text-secondary whitespace-nowrap shrink-0 cursor-pointer hover:text-accent-primary transition-colors',
+                      onActivate: {
+                        kind: 'rpc',
+                        method: 'openBranchModal',
+                        params: { repoName: repo.name },
+                      },
+                    },
+                  ],
+                },
+                {
+                  type: 'pluginZone',
+                  zone: 'session.sidebar.git.branch',
+                  context: {
+                    repoName: repo.name,
+                    repoPath: repo.absolutePath,
+                    branch,
+                    workspaceName: repo.name,
                   },
-                ],
-              },
-            ],
-          },
-          { type: 'divider' },
-          // 2. Changed Files
-          {
-            type: 'stack',
-            direction: 'column',
-            align: 'stretch',
-            gap: 'xs',
-            className: 'w-full mt-1',
-            children: diffNodeList,
-          },
-        ],
+                  className: 'w-full min-w-0 empty:hidden',
+                },
+              ],
+            },
+            { type: 'divider' },
+            // 2. Changed Files
+            {
+              type: 'stack',
+              direction: 'column',
+              align: 'stretch',
+              gap: 'xs',
+              className: 'w-full mt-1',
+              children: diffNodeList,
+            },
+          ],
         },
       }
     }),
@@ -822,7 +849,10 @@ async function buildDevHelpModalContent(
             },
             {
               type: 'button',
-              label: { en: 'Browse Lucide Icons (lucide.dev/icons)', fr: 'Explorer les icônes Lucide (lucide.dev/icons)' },
+              label: {
+                en: 'Browse Lucide Icons (lucide.dev/icons)',
+                fr: 'Explorer les icônes Lucide (lucide.dev/icons)',
+              },
               variant: 'default',
               icon: 'OpenExternalIcon',
               className: '!text-xs mb-3',
@@ -902,9 +932,8 @@ async function buildDevServerUi(context: PluginToolContext) {
       // First server row: includes inline commands + server controls
       const server0 = entry.servers[0]!
       const isRunning0 = states.find((s) => s.name === server0.id || s.name === server0.name)?.status === 'running'
-      const serverButtonTitle0 = server0.name && server0.name !== projectName
-        ? `${projectName} › ${server0.name}`
-        : projectName
+      const serverButtonTitle0 =
+        server0.name && server0.name !== projectName ? `${projectName} › ${server0.name}` : projectName
 
       const leftChildren0: DeclarativeNode[] = [
         {
@@ -1008,11 +1037,7 @@ async function buildDevServerUi(context: PluginToolContext) {
       for (let i = 1; i < entry.servers.length; i++) {
         const srv = entry.servers[i]!
         const isSrvRunning = states.find((s) => s.name === srv.id || s.name === srv.name)?.status === 'running'
-        const srvTitle = srv.name
-          ? srv.name === projectName
-            ? srv.name
-            : `${projectName} › ${srv.name}`
-          : srv.command
+        const srvTitle = srv.name ? (srv.name === projectName ? srv.name : `${projectName} › ${srv.name}`) : srv.command
 
         const leftChildrenSrv: DeclarativeNode[] = [
           {
@@ -1242,7 +1267,8 @@ async function buildDevServerUi(context: PluginToolContext) {
               label: { en: '', fr: '' },
               title: { en: 'Configuration guide & JSON format', fr: 'Guide de configuration & format JSON' },
               variant: 'ghost',
-              className: '!h-6 !w-6 !p-0 !min-w-6 text-text-muted hover:text-text-primary rounded transition-colors flex items-center justify-center',
+              className:
+                '!h-6 !w-6 !p-0 !min-w-6 text-text-muted hover:text-text-primary rounded transition-colors flex items-center justify-center',
               onActivate: {
                 kind: 'rpc',
                 method: 'openDevHelpModal',
@@ -1573,7 +1599,7 @@ export function register(registry: PluginRegistry): void {
         cwd = cwd ?? target.absolutePath
         command = command ?? target.command
       }
-      startService(serviceKey, cwd ?? (context.workdir ?? process.cwd()), command ?? 'npm run dev')
+      startService(serviceKey, cwd ?? context.workdir ?? process.cwd(), command ?? 'npm run dev')
     } else {
       return { success: false, error: 'No dev services found to start' }
     }
@@ -1667,7 +1693,11 @@ export function register(registry: PluginRegistry): void {
                   text: { en: `${repoName} › ${filePath}`, fr: `${repoName} › ${filePath}` },
                   className: 'font-mono text-sm text-text-primary truncate min-w-0',
                 },
-                { type: 'badge', label: statusLabel, tone: status === 'added' ? 'success' : status === 'deleted' ? 'danger' : 'info' },
+                {
+                  type: 'badge',
+                  label: statusLabel,
+                  tone: status === 'added' ? 'success' : status === 'deleted' ? 'danger' : 'info',
+                },
               ],
             },
             {
