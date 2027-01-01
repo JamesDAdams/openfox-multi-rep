@@ -454,6 +454,15 @@ describe('plugin index & integration', () => {
     expect(branchPanel?.footer?.[0]?.children?.[0]?.onActivate?.kind).toBe('closePanel')
   })
 
+  it('opts the dev logs panel into live refresh so new log lines show up while it stays open', () => {
+    const { registry, calls } = createMockRegistry()
+    register(registry)
+    const panels = calls['uiPanel'] as Array<{ id: string; refreshMs?: number; refreshMethod?: string }>
+    const logsPanel = panels.find((p) => p.id === 'multirepo-dev-logs-modal')
+    expect(logsPanel?.refreshMs).toBeGreaterThan(0)
+    expect(logsPanel?.refreshMethod).toBe('refreshDevLogsRpc')
+  })
+
   it('provides DevServer UI and handles start/stop RPCs and logs modal when configured', async () => {
     const backend = join(tempDir, 'backend')
     const openfoxDir = join(tempDir, '.openfox')

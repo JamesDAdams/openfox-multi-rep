@@ -53,6 +53,10 @@ export const multirepoDevLogsModal: PluginUiPanel = {
   size: 'lg',
   kind: 'declarative',
   content: [],
+  // Logs keep growing while the modal is open: re-run the logs RPC on an
+  // interval, forwarding the service name the panel was opened with.
+  refreshMs: 2000,
+  refreshMethod: 'refreshDevLogsRpc',
   footer: [
     {
       type: 'stack',
