@@ -1,7 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { resolve } from 'node:path'
 
 export interface RunningService {
   name: string
+  workdir: string
   process: ChildProcess | null
   status: 'running' | 'stopped' | 'error'
   logs: string[]
@@ -18,8 +20,12 @@ export interface ServiceStateView {
 const runningServices = new Map<string, RunningService>()
 const MAX_LOGS = 500
 
-export function startService(name: string, cwd: string, command: string): void {
-  stopService(name)
+const serviceKey = (workdir: string, name: string): string => `${resolve(workdir)}::${name}`
+
+export function startService(workdir: string, name: string, cwd: string, command: string): void {
+  stopService(workdir, name)
+
+  const key = serviceKey(workdir, name)
 
   try {
     const proc = spawn(command, {
@@ -31,6 +37,7 @@ export function startService(name: string, cwd: string, command: string): void {
 
     const service: RunningService = {
       name,
+      workdir: resolve(workdir),
       process: proc,
       status: 'running',
       logs: [],
@@ -64,11 +71,12 @@ export function startService(name: string, cwd: string, command: string): void {
       }
     })
 
-    runningServices.set(name, service)
+    runningServices.set(key, service)
   } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : String(err)
-    runningServices.set(name, {
+    runningServices.set(key, {
       name,
+      workdir: resolve(workdir),
       process: null,
       status: 'error',
       logs: [`Failed to spawn service: ${errorMsg}`],
@@ -78,8 +86,8 @@ export function startService(name: string, cwd: string, command: string): void {
   }
 }
 
-export function stopService(name: string): void {
-  const s = runningServices.get(name)
+export function stopService(workdir: string, name: string): void {
+  const s = runningServices.get(serviceKey(workdir, name))
   if (s) {
     if (s.process && !s.process.killed) {
       try {
@@ -93,20 +101,30 @@ export function stopService(name: string): void {
 }
 
 export function stopAllServices(): void {
-  for (const name of runningServices.keys()) {
-    stopService(name)
+  for (const s of runningServices.values()) {
+    if (s.process && !s.process.killed) {
+      try {
+        s.process.kill()
+      } catch {
+        // Ignore kill errors
+      }
+    }
+    s.status = 'stopped'
   }
   runningServices.clear()
 }
 
-export function getServicesState(): ServiceStateView[] {
-  return Array.from(runningServices.entries()).map(([name, s]) => ({
-    name,
-    status: s.status,
-    logCount: s.logs.length,
-  }))
+export function getServicesState(workdir: string): ServiceStateView[] {
+  const resolved = resolve(workdir)
+  return Array.from(runningServices.values())
+    .filter((s) => s.workdir === resolved)
+    .map((s) => ({
+      name: s.name,
+      status: s.status,
+      logCount: s.logs.length,
+    }))
 }
 
-export function getServiceLogs(name: string): string[] {
-  return runningServices.get(name)?.logs ?? []
+export function getServiceLogs(workdir: string, name: string): string[] {
+  return runningServices.get(serviceKey(workdir, name))?.logs ?? []
 }

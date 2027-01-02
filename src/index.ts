@@ -475,7 +475,8 @@ async function buildDevLogsModalContent(name: string, context: PluginToolContext
   const services = await discoverDevServices(context.workdir)
   const svc = findServiceByAnyName(services, name) ?? services.find((s) => s.id === name || s.name === name)
   const serviceKey = svc?.id ?? name
-  const states = getServicesState()
+  const workdir = context.workdir
+  const states = getServicesState(workdir)
   const state = states.find(
     (s) =>
       s.name === serviceKey ||
@@ -483,9 +484,10 @@ async function buildDevLogsModalContent(name: string, context: PluginToolContext
       (svc && (s.name === svc.id || s.name === svc.name || s.name === svc.projectName)),
   )
   const isRunning = state?.status === 'running'
-  const directLogs = getServiceLogs(serviceKey)
-  const fallbackLogs = svc ? getServiceLogs(svc.id) : []
-  const logs = directLogs.length > 0 ? directLogs : fallbackLogs.length > 0 ? fallbackLogs : getServiceLogs(name)
+  const directLogs = getServiceLogs(workdir, serviceKey)
+  const fallbackLogs = svc ? getServiceLogs(workdir, svc.id) : []
+  const logs =
+    directLogs.length > 0 ? directLogs : fallbackLogs.length > 0 ? fallbackLogs : getServiceLogs(workdir, name)
   const logsText = logs.length > 0 ? logs.join('\n') : '(No logs recorded yet)'
 
   const displayTitle = svc?.name
@@ -898,7 +900,7 @@ async function buildDevServerUi(context: PluginToolContext) {
     return {}
   }
 
-  const states = getServicesState()
+  const states = getServicesState(context.workdir)
 
   // Group services and commands by project
   const projectsMap = new Map<
@@ -1544,7 +1546,7 @@ export function register(registry: PluginRegistry): void {
   registry.registerRpc('getDevServices', async (_params, context) => {
     const workdir = context.workdir ?? process.cwd()
     const services = await discoverDevServices(workdir)
-    const states = getServicesState()
+    const states = getServicesState(workdir)
     return {
       services: services.map((s) => {
         const state = states.find((st) => st.name === s.id || st.name === s.name || st.name === s.projectName)
@@ -1565,24 +1567,26 @@ export function register(registry: PluginRegistry): void {
   })
 
   registry.registerRpc('getDevServiceLogs', async (params, context) => {
+    const workdir = context.workdir ?? process.cwd()
     const rawName = String(params['name'] ?? '')
-    let logs = getServiceLogs(rawName)
+    let logs = getServiceLogs(workdir, rawName)
     if (logs.length === 0 && rawName) {
-      const services = await discoverDevServices(context.workdir ?? process.cwd())
+      const services = await discoverDevServices(workdir)
       const target = findServiceByAnyName(services, rawName)
       if (target) {
-        logs = getServiceLogs(target.id)
+        logs = getServiceLogs(workdir, target.id)
       }
     }
     return { logs }
   })
 
   registry.registerRpc('startDevService', async (params, context) => {
+    const workdir = context.workdir ?? process.cwd()
     let rawName = String(params['name'] ?? '')
     let cwd = params['cwd'] ? String(params['cwd']) : undefined
     let command = params['command'] ? String(params['command']) : undefined
 
-    const services = await discoverDevServices(context.workdir ?? process.cwd())
+    const services = await discoverDevServices(workdir)
     if (!rawName && services.length > 0) {
       const first = services[0]
       rawName = first.id
@@ -1599,7 +1603,7 @@ export function register(registry: PluginRegistry): void {
         cwd = cwd ?? target.absolutePath
         command = command ?? target.command
       }
-      startService(serviceKey, cwd ?? context.workdir ?? process.cwd(), command ?? 'npm run dev')
+      startService(workdir, serviceKey, cwd ?? workdir, command ?? 'npm run dev')
     } else {
       return { success: false, error: 'No dev services found to start' }
     }
@@ -1608,13 +1612,14 @@ export function register(registry: PluginRegistry): void {
   })
 
   registry.registerRpc('stopDevService', async (params, context) => {
+    const workdir = context.workdir ?? process.cwd()
     const rawName = String(params['name'] ?? '')
     if (rawName) {
-      const services = await discoverDevServices(context.workdir ?? process.cwd())
+      const services = await discoverDevServices(workdir)
       const target = findServiceByAnyName(services, rawName)
-      stopService(target ? target.id : rawName)
+      stopService(workdir, target ? target.id : rawName)
       if (target && target.id !== rawName) {
-        stopService(rawName)
+        stopService(workdir, rawName)
       }
     }
     const ui = await buildDevServerUi(context)

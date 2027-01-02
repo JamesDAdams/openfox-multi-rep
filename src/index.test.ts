@@ -611,6 +611,53 @@ describe('plugin index & integration', () => {
     expect(stopRes.content).toBeDefined()
   })
 
+  it('scopes dev service state to the requesting workdir', async () => {
+    const projectRoot = join(tempDir, 'root')
+    const workspace = join(tempDir, 'ws')
+    const backend = join(projectRoot, 'backend')
+    const config = JSON.stringify({
+      projects: [{ name: 'backend', path: 'backend', dev: 'node -e "setInterval(()=>{},100)"' }],
+    })
+    for (const dir of [projectRoot, workspace]) {
+      await mkdir(join(dir, '.openfox'), { recursive: true })
+      await writeFile(join(dir, '.openfox', 'openfox-multi-repo.json'), config)
+    }
+    await mkdir(backend, { recursive: true })
+    await mkdir(join(workspace, 'backend'), { recursive: true })
+
+    const { registry, rpcs } = createMockRegistry()
+    register(registry)
+
+    const rootContext: PluginToolContext = { sessionId: 'sess-root', workdir: projectRoot }
+    const wsContext: PluginToolContext = { sessionId: 'sess-ws', workdir: workspace }
+
+    const start = (await rpcs['startDevService']?.({ name: 'backend' }, rootContext)) as { success: boolean }
+    expect(start.success).toBe(true)
+
+    const rootServices = (await rpcs['getDevServices']?.({}, rootContext)) as {
+      services: Array<{ status: string }>
+    }
+    expect(rootServices.services[0]?.status).toBe('running')
+
+    const wsServices = (await rpcs['getDevServices']?.({}, wsContext)) as {
+      services: Array<{ status: string }>
+    }
+    expect(wsServices.services[0]?.status).toBe('stopped')
+
+    const wsLogs = (await rpcs['getDevServiceLogs']?.({ name: 'backend' }, wsContext)) as { logs: string[] }
+    expect(wsLogs.logs).toHaveLength(0)
+
+    const stopFromWs = (await rpcs['stopDevService']?.({ name: 'backend' }, wsContext)) as { success: boolean }
+    expect(stopFromWs.success).toBe(true)
+
+    const rootAfter = (await rpcs['getDevServices']?.({}, rootContext)) as {
+      services: Array<{ status: string }>
+    }
+    expect(rootAfter.services[0]?.status).toBe('running')
+
+    await rpcs['stopDevService']?.({ name: 'backend' }, rootContext)
+  })
+
   it('renders mixed servers and direct commands with icons and distinct buttons', async () => {
     const gpatDir = join(tempDir, 'hub-gan-pat-mobile')
     const openfoxDir = join(tempDir, '.openfox')

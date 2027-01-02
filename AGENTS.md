@@ -76,6 +76,8 @@ src/
 - Configuration via `.openfox/openfox-multi-repo.json`.
 - Creating a workspace clones each configured sub-repo into `<workspace>/<relativePath>` and copies the multi-repo config there; `getGitSidebarUi` / `multirepoVcsProvider` resolve sub-repos from whatever workdir is passed (project root or workspace path), so no extra wiring is needed for workspace sessions.
 - Module-level state for `git-status-all` (watch out for concurrency).
+- Dev service state (`src/dev-servers.ts`) is keyed by `<resolved workdir>::<service id>`: a service only exists for the workdir it was started in, so a workspace session and the project root never share a service.
+- Every `startService` / `stopService` / `getServicesState` / `getServiceLogs` call must pass the caller's workdir (`context.workdir`, RPC handlers fall back to `process.cwd()`); `stopAllServices()` is the only global one (plugin shutdown).
 - `lucide-data.json` is icon data, do not edit by hand.
 
 ## Do Not Read / Do Not Touch

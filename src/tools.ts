@@ -80,7 +80,7 @@ export const multirepoDevTool: PluginTool = {
 
     if (action === 'list') {
       const services = await discoverDevServices(context.workdir)
-      const states = getServicesState()
+      const states = getServicesState(context.workdir)
       const list = services.map((s) => {
         const displayName = s.name ?? s.command
         const state = states.find((st) => st.name === s.id || st.name === s.name)?.status ?? 'stopped'
@@ -101,7 +101,7 @@ export const multirepoDevTool: PluginTool = {
       if (!service) {
         return { success: false, error: `Service "${name}" introuvable.` }
       }
-      startService(service.id, service.absolutePath, service.command)
+      startService(context.workdir, service.id, service.absolutePath, service.command)
       return { success: true, output: `Service "${name}" démarré.` }
     }
 
@@ -112,13 +112,13 @@ export const multirepoDevTool: PluginTool = {
       const services = await discoverDevServices(context.workdir)
       const service = findServiceByAnyName(services, name)
       const targetName = service?.id ?? name
-      stopService(targetName)
+      stopService(context.workdir, targetName)
       return { success: true, output: `Service "${name}" arrêté.` }
     }
 
     // status
     const services = await discoverDevServices(context.workdir)
-    const states = getServicesState()
+    const states = getServicesState(context.workdir)
     return {
       success: true,
       output:
